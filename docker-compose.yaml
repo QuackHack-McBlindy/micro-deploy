@@ -1,0 +1,18 @@
+services:
+  esp-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DEVICE: .
+    image: esp-dev:latest
+    container_name: esp-dev-${PROJECT_NAME:-project}
+    volumes:
+      - ${PROJECT_DIR}:/app
+    devices:
+      - ${DEVICE}:${DEVICE}
+    environment:
+      - WIFI_SSID=${WIFI_SSID}
+      - WIFI_PASSWORD=${WIFI_PASSWORD}
+    stdin_open: true
+    tty: true
