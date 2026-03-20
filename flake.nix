@@ -59,13 +59,76 @@
               PROJECT_DIR="$(realpath "$PROJECT_SOURCE")"
             fi
 
-            cd "$(dirname ''${BASH_SOURCE[0]})/.."
+            WORKDIR="$(mktemp -d -t micro-deploy-compose-XXXXXX)"
+            trap 'rm -rf "$WORKDIR"' EXIT
 
+
+            cat > "$WORKDIR/Dockerfile" <<'EOF'
+            FROM rust:1.84-slim
+
+            ARG DEVICE=.
+
+            RUN apt-get update && apt-get install -y \
+                pkg-config \
+                curl \
+                perl \
+                libasound2-dev \
+                libssl-dev \
+                cmake \
+                clang \
+                usbutils \
+                git \
+                nano \
+                && rm -rf /var/lib/apt/lists/*
+
+            ENV CMAKE_POLICY_VERSION_MINIMUM=3.5
+
+            WORKDIR /app
+
+            RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs/ | sh -s -- -y
+            RUN cargo +stable install espup --locked
+            RUN espup install
+            RUN echo "source /root/export-esp.sh" >> /root/.bashrc
+
+            RUN cargo +stable install esp-generate
+            RUN cargo +stable install esp-config
+
+            RUN cargo install cargo-binstall --locked
+            RUN cargo binstall espflash
+
+            ENV LIBCLANG_PATH="/usr/local/rustup/toolchains/esp/xtensa-esp32-elf-clang/esp-20.1.1_20250829/esp-clang/lib"
+            ENV PATH="/usr/local/rustup/toolchains/esp/xtensa-esp-elf/esp-15.2.0_20250920/xtensa-esp-elf/bin:$PATH"
+
+            CMD ["/bin/bash"]                       
+            EOF
+            
+            cat > "$WORKDIR/docker-compose.yml" <<EOF
+            services:
+              esp-dev:
+                build:
+                  context: .
+                  dockerfile: Dockerfile
+                image: esp-dev:latest
+                container_name: esp-dev-\''${PROJECT_NAME:-project}
+                volumes:
+                  - \''${PROJECT_DIR}:/app
+                devices:
+                  - \''${DEVICE}:/\''${DEVICE}
+                environment:
+                  - WIFI_SSID=\''${WIFI_SSID}
+                  - WIFI_PASSWORD=\''${WIFI_PASSWORD}
+                stdin_open: true
+                tty: true
+            EOF
+
+            
             export PROJECT_DIR
             export DEVICE="$SERIAL_PORT"
             export WIFI_SSID
             export WIFI_PASSWORD
             export SERVICE_NAME="esp-dev"
+
+            cd "$WORKDIR"
 
             if [ ! -f docker-compose.yml ] && [ ! -f docker-compose.yaml ]; then
               echo "Error: docker-compose.yml not found in flake root."
